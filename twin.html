@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Virtual Booper Twin</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#0b0d10;color:#dfe;font:700 11px ui-monospace,Menlo,monospace}
+main{max-width:430px;margin:0 auto;height:100%;height:100dvh;box-sizing:border-box;padding:10px 10px max(10px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;text-transform:uppercase;user-select:none;-webkit-user-select:none}
+h1{margin:0;font-size:15px;letter-spacing:3px}h1 small{font-size:9px;letter-spacing:0;color:#788;margin-left:6px}
+canvas{width:100%;flex:1.2 1 0;min-height:0;background:#06140c;border:1px solid #1d4a30;border-radius:10px;box-sizing:border-box}
+.pads{flex:1 1 0;min-height:120px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pad{position:relative;overflow:hidden;touch-action:none;border-radius:12px;background:#15181e;border:2px solid var(--c)}
+.pad i{position:absolute;width:30px;height:30px;margin:-15px;border-radius:50%;background:var(--c);box-shadow:0 0 16px var(--c)}
+.pad span{position:absolute;left:6px;bottom:5px;color:var(--c);font-size:9px;pointer-events:none}
+label{display:grid;grid-template-columns:52px 1fr;align-items:center}input{width:100%;height:30px;margin:0;accent-color:#5f9}
+.row{display:flex;gap:8px}button{flex:1;padding:14px 2px;border:1px solid #456;border-radius:10px;background:#1c222b;color:inherit;font:inherit;text-transform:uppercase;touch-action:none}
+button[aria-pressed=true]{background:#5f9;color:#042}
+</style></head><body><main>
+<h1>Booper Twin<small>unofficial toy</small></h1>
+<canvas id="scope"></canvas>
+<div class="pads">
+<div class="pad" id="a" style="--c:#ff6a4d"><span>pitch &rarr; / warble &uarr;</span><i></i></div>
+<div class="pad" id="b" style="--c:#4dc3ff"><span>chop &rarr; / osc 2 &uarr;</span><i></i></div>
+</div>
+<label>Echo<input id="echo" type="range" min="0" max=".9" step=".001" value=".3"></label>
+<label>Dirt<input id="dirt" type="range" min="0" max="1" step=".001" value=".2"></label>
+<label>Volume<input id="vol" type="range" min="0" max="1" step=".001" value=".35"></label>
+<div class="row"><button id="hold" aria-pressed="false">Hold</button><button id="wave">Sine</button><button id="stut" aria-pressed="false">Stutter</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let ac,n,hold=false,stut=false,wave=0;
+const P={a:{x:.5,y:.5,d:false},b:{x:.3,y:.7,d:false}},W=['sine','triangle','square','sawtooth'];
+function build(ac){
+ const g=v=>{const a=ac.createGain();a.gain.value=v;return a},o=(t,f)=>{const a=ac.createOscillator();a.type=t;a.frequency.value=f;a.start();return a};
+ const A=o('sine',400),B=o('triangle',137),L=o('square',6);
+ const ab=g(0),ba=g(0),bm=g(.3),mix=g(.5),ch=g(1),ld=g(0),sh=ac.createWaveShaper(),bp=ac.createBiquadFilter(),gate=g(0),d=ac.createDelay(1),fb=g(.3),vol=g(.35),comp=ac.createDynamicsCompressor();
+ const drive=g(1),trim=g(1),c=new Float32Array(1024);for(let i=0;i<1024;i++){const v=i/512-1;c[i]=Math.tanh(4*v)}sh.curve=c;sh.oversample='2x';
+ B.connect(ba).connect(A.frequency);A.connect(ab).connect(B.frequency);
+ A.connect(mix);B.connect(bm).connect(mix);L.connect(ld).connect(ch.gain);
+ bp.type='bandpass';bp.Q.value=1.2;
+ mix.connect(drive).connect(sh).connect(trim).connect(bp).connect(ch).connect(gate);
+ gate.connect(vol);gate.connect(d);d.delayTime.value=.17;d.connect(fb).connect(d);d.connect(vol);
+ const an=ac.createAnalyser();an.fftSize=1024;
+ vol.connect(comp).connect(an).connect(ac.destination);
+ return {ac,drive,trim,A,B,L,ab,ba,bm,ld,ch,bp,gate,fb,vol,an};
+}
+function update(){
+ if(!n)return;const t=n.ac.currentTime,s=(p,v)=>p.setTargetAtTime(v,t,.015),v=id=>+$(id).value,A=P.a,B=P.b;
+ const f=60*Math.pow(50,A.x),w=1-A.y,o2=1-B.y,c=stut?.8:B.x;
+ s(n.A.frequency,f);s(n.B.frequency,f*(.07+o2*1.9));s(n.ba.gain,w*2000);s(n.ab.gain,w*w*900);s(n.bm.gain,o2*.6);
+ s(n.L.frequency,1+c*c*40);const on=c>.03;s(n.ld.gain,on?.5:0);s(n.ch.gain,on?.5:1);
+ s(n.bp.frequency,Math.min(6000,f*2));s(n.fb.gain,v('echo'));s(n.vol.gain,v('vol')*.8);
+ const dt=v('dirt');s(n.drive.gain,.25+dt*dt*8);s(n.trim.gain,1-dt*.35);
+ n.A.type=W[wave];s(n.gate.gain,A.d||B.d||hold?1:0);
+}
+function start(){
+ if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();n=build(ac);draw()}
+ if(ac.state!=='running')ac.resume().catch(()=>{});
+}
+for(const id in P){const el=$(id),p=P[id],dot=el.querySelector('i');
+ const show=()=>{dot.style.left=p.x*100+'%';dot.style.top=p.y*100+'%'};show();
+ const move=e=>{const r=el.getBoundingClientRect(),k=q=>Math.max(0,Math.min(1,q));p.x=k((e.clientX-r.left)/r.width);p.y=k((e.clientY-r.top)/r.height);show();update()};
+ el.onpointerdown=e=>{start();p.d=true;el.setPointerCapture(e.pointerId);move(e)};
+ el.onpointermove=e=>{if(p.d)move(e)};
+ el.onpointerup=el.onpointercancel=()=>{p.d=false;update()};
+ el.addEventListener('touchend',start);
+}
+document.querySelectorAll('input').forEach(i=>i.oninput=update);
+$('hold').onclick=()=>{start();hold=!hold;$('hold').setAttribute('aria-pressed',hold);update()};
+$('wave').onclick=()=>{start();wave=(wave+1)%4;$('wave').textContent=W[wave];update()};
+const st=v=>{stut=v;$('stut').setAttribute('aria-pressed',v);update()};
+$('stut').onpointerdown=e=>{start();$('stut').setPointerCapture(e.pointerId);st(true)};
+$('stut').onpointerup=$('stut').onpointercancel=()=>st(false);
+function draw(){const cv=$('scope'),c=cv.getContext('2d'),a=new Uint8Array(n.an.fftSize);(function f(){
+ const W2=cv.clientWidth*2,H=cv.clientHeight*2;if(cv.width!==W2||cv.height!==H){cv.width=W2;cv.height=H}
+ n.an.getByteTimeDomainData(a);c.clearRect(0,0,W2,H);c.strokeStyle='#5f9';c.lineWidth=3;c.beginPath();
+ for(let i=0;i<512;i++){const v=Math.max(-1,Math.min(1,(a[i*2]-128)/128*2.2));c.lineTo(i/511*W2,H/2+v*H*.47)}
+ c.stroke();requestAnimationFrame(f)})()}
+</script></body></html>

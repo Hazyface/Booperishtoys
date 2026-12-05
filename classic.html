@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Virtual Booper</title>
+<style>
+body{margin:0;background:#15171a;color:#222;font:12px/1.3 ui-monospace,Menlo,monospace;display:flex;justify-content:center}
+main{width:100%;max-width:420px;margin:10px;padding:14px;box-sizing:border-box;border-radius:18px;background:linear-gradient(160deg,#d9d6cc,#aeaba1);box-shadow:inset 0 1px 0 #fff8,0 8px 24px #0008;user-select:none;-webkit-user-select:none}
+h1{margin:0;font-size:20px;letter-spacing:3px;text-transform:uppercase}p{margin:2px 0 10px;font-size:10px;color:#444}
+canvas{width:100%;height:56px;display:block;background:#0c140c;border-radius:8px;box-shadow:inset 0 0 10px #000}
+#pad{height:200px;margin:10px 0;border-radius:10px;position:relative;touch-action:none;overflow:hidden;box-shadow:inset 0 2px 10px #000;background:#101113 repeating-linear-gradient(0deg,#ffffff10 0 1px,transparent 1px 40px);}
+#pad span{position:absolute;color:#777;font-size:10px;pointer-events:none}
+#dot{position:absolute;width:34px;height:34px;margin:-17px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff9a80,#d8361b 65%);box-shadow:0 0 18px #e8452c99;left:50%;top:50%}
+#knobs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 4px}
+.knob{display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:none;cursor:ns-resize;text-transform:uppercase;font-weight:700}
+.cap{width:54px;height:54px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#555,#16171a 70%);box-shadow:0 3px 6px #0007;position:relative;transform:rotate(var(--r))}
+.cap::after{content:"";position:absolute;left:25px;top:5px;width:4px;height:16px;border-radius:2px;background:#fff}
+input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.knob:focus-within .cap{outline:2px solid #d8361b;outline-offset:2px}
+.row{display:flex;gap:10px;margin-top:12px}
+button{flex:1;padding:15px 4px;border:0;border-radius:10px;background:#33353a;color:#fff;font:700 13px ui-monospace,Menlo,monospace;text-transform:uppercase;box-shadow:0 4px 0 #111;touch-action:manipulation}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #111}
+button[aria-pressed=true]{background:#d8361b;box-shadow:0 4px 0 #7a1d0d}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+main{margin:0 auto;height:100%;height:100dvh;display:flex;flex-direction:column;border-radius:0;padding:10px 12px max(10px,env(safe-area-inset-bottom))}
+main>*{flex:none}canvas{height:48px}#pad{flex:1 1 0;height:auto;min-height:90px;margin:8px 0}
+#knobs{gap:6px 4px}.cap{width:48px;height:48px}.cap::after{left:22px;height:14px}.row{margin-top:8px}button{padding:12px 4px}
+@media (max-height:560px){p{display:none}.cap{width:40px;height:40px}.cap::after{left:18px;height:11px}}
+</style></head><body><main>
+<h1>Virtual Booper</h1>
+<p>Unofficial toy inspired by The Weatherman's Booper. Approximated sound. iPhone: silent mode off.</p>
+<canvas id="scope" width="400" height="56"></canvas>
+<div id="pad" aria-label="Touch pad"><span style="left:8px;bottom:6px">PITCH &rarr;</span><span style="left:8px;top:6px">&uarr; WARBLE</span><div id="dot"></div></div>
+<div id="knobs"><label class="knob"><div class="cap"></div>Warble<input id="fm" type="range" min="0" max="1" step=".001" value="0.4"></label><label class="knob"><div class="cap"></div>Chop<input id="chop" type="range" min="0" max="1" step=".001" value="0.25"></label><label class="knob"><div class="cap"></div>Osc 2<input id="b" type="range" min="0" max="1" step=".001" value="0.5"></label><label class="knob"><div class="cap"></div>Echo<input id="echo" type="range" min="0" max="0.9" step=".001" value="0.3"></label><label class="knob"><div class="cap"></div>Dirt<input id="dirt" type="range" min="0" max="1" step=".001" value="0.2"></label><label class="knob"><div class="cap"></div>Volume<input id="vol" type="range" min="0" max="1" step=".001" value="0.35"></label></div>
+<div class="row"><button id="hold" aria-pressed="false">Hold</button><button id="zap">Zap</button><button id="rnd">Scramble</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let ac,n,down=false,hold=false,x=.5,y=.5;
+function build(ac){
+ const g=v=>{const a=ac.createGain();a.gain.value=v;return a},o=(t,f)=>{const a=ac.createOscillator();a.type=t;a.frequency.value=f;a.start();return a};
+ const A=o('sine',400),B=o('triangle',137),L=o('square',6);
+ const ab=g(0),ba=g(0),bm=g(.3),mix=g(.5),ch=g(1),ld=g(0),sh=ac.createWaveShaper(),bp=ac.createBiquadFilter(),gate=g(0),d=ac.createDelay(1),fb=g(.3),vol=g(.35),comp=ac.createDynamicsCompressor();
+ const drive=g(1),trim=g(1),c=new Float32Array(1024);for(let i=0;i<1024;i++){const v=i/512-1;c[i]=Math.tanh(4*v)}sh.curve=c;sh.oversample='2x';
+ B.connect(ba).connect(A.frequency);A.connect(ab).connect(B.frequency);
+ A.connect(mix);B.connect(bm).connect(mix);L.connect(ld).connect(ch.gain);
+ bp.type='bandpass';bp.Q.value=1.2;
+ mix.connect(drive).connect(sh).connect(trim).connect(bp).connect(ch).connect(gate);
+ gate.connect(vol);gate.connect(d);d.delayTime.value=.17;d.connect(fb).connect(d);d.connect(vol);
+ const an=ac.createAnalyser();an.fftSize=1024;
+ vol.connect(comp).connect(an).connect(ac.destination);
+ return {ac,drive,trim,A,B,L,ab,ba,bm,ld,ch,bp,gate,fb,vol,an};
+}
+function update(){
+ if(!n)return;const t=n.ac.currentTime,s=(p,v)=>p.setTargetAtTime(v,t,.015),v=id=>+$(id).value;
+ const f=60*Math.pow(50,x),w=1-y;
+ s(n.A.frequency,f);s(n.B.frequency,f*(.07+v('b')*1.9));
+ s(n.ba.gain,v('fm')*w*2500);s(n.ab.gain,w*w*900);s(n.bm.gain,v('b')*.6);
+ const c=v('chop');s(n.L.frequency,1+c*c*40);s(n.ld.gain,c?.5:0);s(n.ch.gain,c?.5:1);
+ s(n.bp.frequency,Math.min(6000,f*2));s(n.fb.gain,v('echo'));s(n.vol.gain,v('vol')*.8);
+ const dt=v('dirt');s(n.drive.gain,.25+dt*dt*8);s(n.trim.gain,1-dt*.35);
+ s(n.gate.gain,down||hold?1:0);
+}
+function start(){
+ if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();n=build(ac);draw()}
+ if(ac.state!=='running')ac.resume().catch(()=>{});
+}
+function move(e){const r=$('pad').getBoundingClientRect(),k=a=>Math.max(0,Math.min(1,a));x=k((e.clientX-r.left)/r.width);y=k((e.clientY-r.top)/r.height);dot();update()}
+function dot(){$('dot').style.left=x*100+'%';$('dot').style.top=y*100+'%'}
+$('pad').onpointerdown=e=>{start();down=true;$('pad').setPointerCapture(e.pointerId);move(e)};
+$('pad').onpointermove=e=>{if(down)move(e)};
+$('pad').onpointerup=$('pad').onpointercancel=()=>{down=false;update()};
+$('pad').addEventListener('touchend',start);
+const turn=i=>i.parentNode.querySelector('.cap').style.setProperty('--r',(i.value/i.max*270-135)+'deg');
+document.querySelectorAll('input').forEach(i=>{const k=i.parentNode;let py=null;turn(i);i.oninput=()=>{turn(i);update()};
+k.onpointerdown=e=>{start();py=e.clientY;k.setPointerCapture(e.pointerId)};
+k.onpointermove=e=>{if(py===null)return;i.value=+i.value+(py-e.clientY)/150*i.max;py=e.clientY;i.oninput()};
+k.onpointerup=k.onpointercancel=()=>py=null;k.onclick=e=>e.preventDefault()});
+$('hold').onclick=()=>{start();hold=!hold;$('hold').setAttribute('aria-pressed',hold);update()};
+$('zap').onclick=()=>{start();update();const t=ac.currentTime,p=n.A.frequency,g=n.gate.gain;p.cancelScheduledValues(t);p.setValueAtTime(3500,t);p.exponentialRampToValueAtTime(50,t+.35);g.cancelScheduledValues(t);g.setValueAtTime(1,t);g.setValueAtTime(hold?1:0,t+.36)};
+$('rnd').onclick=()=>{start();x=Math.random();y=Math.random();['fm','chop','b','echo','dirt'].forEach(i=>{$(i).value=Math.random()*+$(i).max;turn($(i))});dot();update()};
+function draw(){const c=$('scope').getContext('2d'),a=new Uint8Array(n.an.fftSize);(function f(){n.an.getByteTimeDomainData(a);c.clearRect(0,0,400,56);c.strokeStyle='#7f7';c.beginPath();for(let i=0;i<400;i++)c.lineTo(i,a[i*2]/255*56);c.stroke();requestAnimationFrame(f)})()}
+</script></body></html>
